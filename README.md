@@ -4,7 +4,7 @@
 
 ## Установка и запуск
 
-Для установки по ссылке манифеста и публикации релизов см. [GITHUB-SETUP.md](GITHUB-SETUP.md). Манифест подготовлен для `Beast-Breacher/WFRP-Wardrobe`; ссылка установки заработает после первого обычного GitHub Release. В Actions адрес берётся из текущего репозитория автоматически.
+Для установки используйте [публичный манифест](https://github.com/Beast-Breacher/WFRP-Wardrobe/releases/latest/download/module.json). Релиз [v0.2.0](https://github.com/Beast-Breacher/WFRP-Wardrobe/releases/tag/v0.2.0) опубликован; GitHub Actions выполнил тесты и сборку. Обновление и публикация описаны в [GITHUB-SETUP.md](GITHUB-SETUP.md). В Actions адрес берётся из текущего репозитория автоматически.
 
 1. Для ручной установки распакуйте **содержимое** установочного ZIP в `Data/modules/wfrp4e-wardrobe/`, чтобы `module.json` находился непосредственно в этой папке.
 2. Перезапустите Foundry, включите **WFRP4e — Armour & Wardrobe** в управлении модулями мира.
