@@ -52,11 +52,12 @@
 .ww-doll-stage { position:relative; height:350px; margin-top:5px; }
 .ww-mannequin { height:100%; width:100%; display:block; overflow:visible; }
 .ww-ground { fill:#67503018; }
-.ww-body-zone { cursor:pointer; stroke:#6a5b42; stroke-width:1.4; transition:filter .12s; }
-.ww-body-zone:hover { filter:brightness(1.07); stroke:#4a0404; stroke-width:2; }
-.ww-body-zone.is-selected { stroke:#4a0404; stroke-width:2.6; }
-.ww-body-zone circle { fill:#f0e6cddd; stroke-width:1; }
-.ww-body-zone text { stroke:none; fill:#302719; font-size:17px; font-weight:bold; font-family:Georgia,serif; pointer-events:none; }
+.ww-body-zone { cursor:pointer; stroke:#6a5b42; stroke-width:3.5; transition:filter .12s; }
+.ww-body-zone:hover { filter:brightness(1.07); stroke:#4a0404; stroke-width:5; }
+.ww-body-zone.is-selected { stroke:#4a0404; stroke-width:6; }
+.ww-body-zone circle { fill:#f0e6cddd; stroke-width:2.5; }
+.ww-body-zone text { stroke:none; fill:#302719; font-size:37px; font-weight:bold; font-family:Georgia,serif; pointer-events:none; }
+.ww-silhouette-outline { fill:none; stroke:#6a5b42; stroke-width:3.5; pointer-events:none; }
 .ww-hatch { stroke:none; pointer-events:none; }
 .ww-engraved-line { stroke:#4d412cb3; stroke-width:1.25; stroke-linecap:round; stroke-linejoin:round; fill:none; pointer-events:none; }
 .ww-zone-labels { position:absolute; inset:0; pointer-events:none; }

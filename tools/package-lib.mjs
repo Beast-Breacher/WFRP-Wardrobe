@@ -89,7 +89,7 @@ export async function buildRelease({ repository, tag, output = join(projectRoot,
   await writeFile(join(output, "release-notes.md"), `WFRP4e — Armour & Wardrobe ${manifest.version}\n\n${install}\n\nFoundry 14.369 / WFRP 10.1.2. See CHANGELOG.md and TESTING.md for changes and validation.\n`);
   if (sourceArchive) {
     const sourceFiles = [];
-    for (const name of [".github", "scripts", "styles", "macros", "tools", "tests"]) sourceFiles.push(...await collect(join(projectRoot, name), `wfrp4e-wardrobe/${name}`));
+    for (const name of [".github", "scripts", "styles", "macros", "tools", "tests", "artwork"]) sourceFiles.push(...await collect(join(projectRoot, name), `wfrp4e-wardrobe/${name}`));
     for (const name of [".gitignore", ".gitattributes", ".editorconfig", "module.json", "package.json", "README.md", "GITHUB-SETUP.md", "TESTING.md", "CHANGELOG.md", "LICENSE"]) sourceFiles.push([`wfrp4e-wardrobe/${name}`, await readFile(join(projectRoot, name))]);
     await writeFile(join(output, `${manifest.id}-source.zip`), zipFiles(sourceFiles));
   }

@@ -1,7 +1,7 @@
 import { ID, ZONES, WardrobeError, itemsOf, gearOf, category, equipped, covers, currentAP, durable,
   prefsOf, armourView, containerPath, fingerprint, suggestedRemovals, buildPlan, executePlan, damageUpdate, validatePreferences } from "./model.js";
 import { t } from "./strings.js";
-import { silhouette as shapes, anchors, engraving } from "./mannequin.js";
+import { silhouette as shapes, anchors, outline, viewBox, drawOrder } from "./mannequin.js";
 
 export const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const e = escapeHTML;
@@ -16,21 +16,19 @@ export const canEdit = actor => !!actor && (game.user.isGM || actor.isOwner);
 const ruleLimit = () => !!game.settings.get("wfrp4e", "limitEquippedWeapons");
 
 export function mannequin(zones, selected) {
-  return `<svg class="ww-mannequin" viewBox="0 0 320 480" role="group" aria-label="${label("chooseZone")}">
-    <defs><pattern id="ww-engraving" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 4L4 0" stroke="#4e3c24" stroke-opacity=".14" stroke-width=".6"/></pattern><linearGradient id="ww-steel" x1="0" x2="1"><stop offset="0" stop-color="#302719" stop-opacity=".22"/><stop offset=".42" stop-color="#fff9e8" stop-opacity=".34"/><stop offset="1" stop-color="#302719" stop-opacity=".2"/></linearGradient></defs>
-    <ellipse cx="160" cy="469" rx="87" ry="5" class="ww-ground"/>
-    ${zones.map(z => {
+  return `<svg class="ww-mannequin" viewBox="${viewBox}" role="group" aria-label="${label("chooseZone")}">
+    <defs><clipPath id="ww-human-outline"><path d="${outline}"/></clipPath></defs>
+    ${drawOrder.map(zone => zones.find(z => z.zone === zone)).filter(Boolean).map(z => {
       const [x, y] = anchors[z.zone];
       const ratio = Math.max(0, Math.min(1, z.ratio));
       const hue = ratio <= 0.25 ? 0 : ratio <= 0.5 ? (ratio - 0.25) * 128 : 32 + (ratio - 0.5) * 146;
       const fill = z.max ? `hsl(${Math.round(hue)} 33% 72%)` : "#b9b3a5";
       return `<g class="ww-body-zone ${z.zone === selected ? "is-selected" : ""}" role="button" tabindex="0" data-ww-action="zone" data-zone="${z.zone}" aria-label="${label(z.zone)}: ${z.value} ${label("ap")}, ${label(z.state)}" aria-pressed="${z.zone === selected}">
         <title>${label(z.zone)} · ${z.value} ${label("ap")} · ${label(z.state)}</title>
-        <path d="${shapes[z.zone]}" fill="${fill}"/><path d="${shapes[z.zone]}" fill="url(#ww-engraving)" class="ww-hatch"/>
-        <path d="${shapes[z.zone]}" fill="url(#ww-steel)" class="ww-hatch"/>
-        <path d="${engraving[z.zone]}" class="ww-engraved-line"/>
-        <circle cx="${x}" cy="${y}" r="13"/><text x="${x}" y="${y + 5}" text-anchor="middle">${z.value}</text></g>`;
+        <path d="${shapes[z.zone]}" fill="${fill}" clip-path="url(#ww-human-outline)"/>
+        <circle cx="${x}" cy="${y}" r="30"/><text x="${x}" y="${y + 11}" text-anchor="middle">${z.value}</text></g>`;
     }).join("")}
+    <path class="ww-silhouette-outline" d="${outline}"/>
   </svg>`;
 }
 
