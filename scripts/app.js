@@ -1,4 +1,4 @@
-import { ID, ZONES, WardrobeError, itemsOf, gearOf, category, equipped, covers, currentAP, durable,
+import { ID, ZONES, WardrobeError, itemsOf, gearOf, itemKind, category, equipped, covers, currentAP, durable,
   prefsOf, armourView, containerPath, fingerprint, suggestedRemovals, buildPlan, executePlan, damageUpdate, validatePreferences } from "./model.js";
 import { t } from "./strings.js";
 import { silhouette as shapes, anchors, outline, viewBox, drawOrder } from "./mannequin.js";
@@ -120,7 +120,7 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
       <div class="ww-layers">${selected.layers.length ? selected.layers.map(i => this.layerHTML(i)).join("") : `<p class="ww-empty">${label("noArmour")}</p>`}</div>
       <p class="ww-note">${label(game.user.isGM ? "damageHint" : "viewOnly")}</p>
       <div class="ww-panel-heading ww-worn-heading"><h2>${label("worn")}</h2><span>${gear.length}</span></div>
-      <div class="ww-worn-list">${gear.length ? gear.map(i => `<div class="ww-worn-row"><img src="${e(i.img)}" alt=""><button type="button" class="ww-item-link" data-ww-action="item" data-id="${e(i.id)}">${e(i.name)}</button><span class="ww-item-meta">${i.type === "armour" ? covers(i).map(z => label(z)).join(", ") : label(category(i))}</span>${i.type === "weapon" && i.system.damageToItem?.value ? `<span class="ww-damage-badge" title="${label("itemDamage", { value: i.system.damageToItem.value })}">${e(i.system.damageToItem.value)} <i class="fa-solid fa-hammer"></i></span>` : ""}</div>`).join("") : `<p class="ww-empty">${label("noGear")}</p>`}</div>
+      <div class="ww-worn-list">${gear.length ? gear.map(i => `<div class="ww-worn-row"><img src="${e(i.img)}" alt=""><button type="button" class="ww-item-link" data-ww-action="item" data-id="${e(i.id)}">${e(i.name)}</button><span class="ww-item-meta">${category(i) === "armour" ? covers(i).map(z => label(z)).join(", ") : label(category(i))}</span>${category(i) === "weapon" && i.system.damageToItem?.value ? `<span class="ww-damage-badge" title="${label("itemDamage", { value: i.system.damageToItem.value })}">${e(i.system.damageToItem.value)} <i class="fa-solid fa-hammer"></i></span>` : ""}</div>`).join("") : `<p class="ww-empty">${label("noGear")}</p>`}</div>
       <p class="ww-note ww-shield">${label("shield")}: ${e(this.actor.system.status?.armour?.shield ?? 0)} ${label("ap")}</p></section></div>`;
   }
   layerHTML(item) {
@@ -148,7 +148,7 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
       <input type="checkbox" data-ww-${removing ? "removal" : "selection"}="${e(item.id)}"${check(selected)}><img src="${e(item.img)}" alt=""><span class="ww-candidate-name">${e(item.name)}<small>${cat === "armour" ? covers(item).map(z => label(z)).join(" · ") : label(cat)}</small><small class="${path.invalid ? "ww-warning-text" : ""}">${path.invalid ? label("invalidPath") : path.names.length ? e(path.names.join(" / ")) : label("inventory")}</small></span><span class="ww-quantity" title="${label("quantity")}">×${e(item.system.quantity?.value ?? 1)}</span>${prefs.keep.includes(item.id) ? `<span class="ww-keep-badge">${label("keptBadge")}</span>` : ""}</label>`;
   }
   settingsHTML() {
-    const prefs = prefsOf(this.actor), all = itemsOf(this.actor), containers = all.filter(i => i.type === "container"), clothing = all.filter(i => category(i) === "clothing");
+    const prefs = prefsOf(this.actor), all = itemsOf(this.actor), containers = all.filter(i => itemKind(i) === "container"), clothing = all.filter(i => category(i) === "clothing");
     const slots = ["head", "neck", "shoulders", "back", "body", "arms", "hands", "waist", "ring1", "ring2", "feet"];
     return `<section class="ww-settings"><h2>${label("options")}</h2><p>${label("storageHint")}</p>
       <div class="ww-storage-grid">${["armour", "weapon", "clothing"].map(cat => `<label><span>${label(cat)}</span><select data-ww-storage="${cat}"><option value="">${label("inventory")}</option>${containers.map(c => `<option value="${e(c.id)}" ${prefs.containers[cat] === c.id ? "selected" : ""}>${e([...containerPath(this.actor, c).names, c.name].join(" / "))} (${e(c.system.carries?.value ?? 0)})</option>`).join("")}${prefs.containers[cat] && !containers.some(c => c.id === prefs.containers[cat]) ? `<option value="${e(prefs.containers[cat])}" selected disabled>${label("missingContainer")}</option>` : ""}</select></label>`).join("")}</div>

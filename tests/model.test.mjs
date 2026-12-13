@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ID, ZONES, armourView, damageUpdate, currentAP, buildPlan, executePlan, fingerprint,
-  suggestedRemovals, containerPath, prefsOf, validatePreferences, gearOf } from "../scripts/model.js";
+  suggestedRemovals, containerPath, prefsOf, validatePreferences, gearOf, itemKind, category, equipped } from "../scripts/model.js";
 import { translations } from "../scripts/strings.js";
 
 const item = (id, type, system = {}) => ({ id, type, name: id, system: structuredClone({
@@ -42,6 +42,76 @@ function actor(items, preferences = {}, config = {}) {
   };
 }
 const code = expected => error => error.code === expected;
+
+// Shape reported from WFRP 9.6.4 + archives3: subtype differs, WFRP semantic tag remains.
+function archivesFixture() {
+  const data = [
+    ["bascinet", { head: 3 }, { head: 1 }],
+    ["cuirass", { body: 3 }, {}],
+    ["vambraces", { lArm: 3, rArm: 3 }, { lArm: 1, rArm: 1 }],
+    ["greaves", { lLeg: 3, rLeg: 3 }, {}],
+    ["mail", { body: 2 }, {}],
+    ["padding", { body: 1, lArm: 1, rArm: 1, lLeg: 1, rLeg: 1 }, {}]
+  ];
+  const items = data.map(([id, AP, damage]) => {
+    const document = armour(id, AP, { ...worn, APdamage: { ...Object.fromEntries(ZONES.map(z => [z, 0])), ...damage },
+      tags: new Set(["wfrp4e-archives3.armour", "physical", "equippable", "properties", "armour"]) });
+    document.type = "wfrp4e-archives3.armour";
+    Object.defineProperty(document.system, "isEquipped", { get() { return this.equipped.value; } });
+    return document;
+  });
+  const a = actor(items);
+  a.system.status.armour = Object.fromEntries(Object.entries({ head: 2, body: 6, lArm: 3, rArm: 3, lLeg: 4, rLeg: 4 }).map(([z, value]) => [z, { value }]));
+  return a;
+}
+test("archives3 9.6.4 armour is listed as six worn items with the reported Combat totals and damage", () => {
+  const a = archivesFixture();
+  assert.equal(gearOf(a).length, 6);
+  for (const i of a.items) { assert.equal(category(i), "armour"); assert.equal(equipped(i), true); }
+  const zones = armourView(a);
+  assert.deepEqual(zones.map(z => z.layers.length), [1, 3, 2, 2, 2, 2]);
+  assert.deepEqual(zones.map(z => z.value), [2, 6, 3, 3, 4, 4]);
+  assert.deepEqual(zones.map(z => z.max), [3, 6, 4, 4, 4, 4]);
+  assert.ok(zones.every(z => z.extra === 0 && z.state !== "none"));
+  assert.equal(zones[0].state, "damaged");
+  assert.equal(zones[1].state, "intact");
+  assert.deepEqual(damageUpdate(a, "bascinet", "head", 2, true), { _id: "bascinet", "system.APdamage.head": 2 });
+});
+test("semantic item kinds accept Set/array tags and native model flags without guessing type suffixes", () => {
+  assert.equal(itemKind({ type: "custom.armour", system: { tags: ["armour"] } }), "armour");
+  assert.equal(itemKind({ type: "custom.armour", system: { isArmour: true } }), "armour");
+  assert.equal(itemKind({ type: "custom.weapon", system: { tags: new Set(["weapon"]) } }), "weapon");
+  assert.equal(itemKind({ type: "custom.container", system: { isContainer: true } }), "container");
+  assert.equal(category({ type: "custom.trapping", system: { tags: ["trapping"], trappingType: { value: "clothingAccessories" } } }), "clothing");
+  assert.equal(category({ type: "unknown.armour", system: {} }), null);
+  assert.equal(equipped({ system: { isEquipped: false, equipped: { value: true } } }), false);
+});
+test("archives3 armour can be removed to a namespaced bag and equipped again through the existing Document API", async () => {
+  const a = archivesFixture();
+  const bag = item("bag", "custom.container", { tags: ["container"], carries: { value: 30 } });
+  a.items.push(bag);
+  a.flags[ID].preferences.containers = { armour: "bag" };
+  const ids = gearOf(a).map(i => i.id);
+  const plan = buildPlan(a, { removeIds: ids });
+  assert.equal(plan.warnings.length, 3);
+  await executePlan(a, plan, { canEdit: true });
+  assert.ok(gearOf(a).every(i => !equipped(i) && i.system.location.value === "bag"));
+  assert.equal(containerPath(a, a.items[0]).invalid, false);
+  await executePlan(a, buildPlan(a, { equipIds: ids }), { canEdit: true });
+  assert.ok(gearOf(a).every(i => equipped(i) && i.system.location.value === ""));
+  assert.equal(a.items[0].system.APdamage.head, 1);
+});
+test("standard and namespaced armour of the same material suggest replacing each other", () => {
+  const a = archivesFixture();
+  a.items.push(armour("replacement", { body: 2 }));
+  assert.deepEqual(suggestedRemovals(a, ["replacement"]).sort(), ["cuirass", "mail", "padding"]);
+});
+test("namespaced weapons still enforce hand limits and receive the offhand assignment", async () => {
+  const a = actor([item("sword", "custom.weapon", { tags: ["weapon"] }), item("shield", "custom.weapon", { tags: ["weapon"], properties: { qualities: { shield: { value: 2 } } } }), item("extra", "custom.weapon", { tags: ["weapon"] })]);
+  assert.throws(() => buildPlan(a, { equipIds: ["sword", "shield", "extra"] }), code("weaponLimit"));
+  await executePlan(a, buildPlan(a, { equipIds: ["sword", "shield"] }), { canEdit: true });
+  assert.equal(a.items[1].system.offhand.value, true);
+});
 
 test("layers use all six locations and the system's computed Combat total", () => {
   const mail = armour("mail", { body: 2, rArm: 2, lArm: 2 }, worn);

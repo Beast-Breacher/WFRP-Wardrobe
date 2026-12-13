@@ -26,6 +26,24 @@ test("item names and HTML attribute characters are escaped in the rendered inter
   assert.ok(html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"));
   assert.equal(escapeHTML("<\"&'>"), "&lt;&quot;&amp;&#39;&gt;");
 });
+test("archives3 armour appears in the doll layers, worn list and standalone equipment picker", async () => {
+  const { actor, app } = fixture();
+  const mail = actor.items[0];
+  mail.type = "wfrp4e-archives3.armour";
+  mail.system.tags = new Set(["physical", "equippable", "properties", "armour"]);
+  const html = app.html();
+  assert.ok(html.includes('data-ww-damage="mail"'));
+  assert.ok(!html.includes("На этой зоне нет надетой брони."));
+  assert.ok(html.includes("Туловище, Правая рука, Левая рука"));
+  const equipment = new EquipmentApp(actor);
+  await equipment.start("remove");
+  assert.ok(equipment.html().includes('data-ww-selection="mail"'));
+  await equipment.action("remove-all");
+  assert.ok(equipment.selection.has("mail"));
+  mail.system.equipped.value = false;
+  await equipment.start("equip");
+  assert.ok(equipment.html().includes('data-category="armour"'));
+});
 test("unequip all keeps protected clothing while manual selection can still remove it", async () => {
   const { actor } = fixture(), app = new EquipmentApp(actor);
   await app.start("remove");

@@ -7,9 +7,25 @@ export class WardrobeError extends Error {
 const fail = (code, details) => { throw new WardrobeError(code, details); };
 const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
 export const itemsOf = actor => Array.from(actor?.items?.contents ?? actor?.items ?? []);
-export const equipped = item => !!item.system?.equipped?.value;
-export const category = item => item.type === "armour" ? "armour" : item.type === "weapon" ? "weapon"
-  : item.type === "trapping" && item.system?.trappingType?.value === "clothingAccessories" ? "clothing" : null;
+export const equipped = item => {
+  const native = item.system?.isEquipped ?? item.isEquipped;
+  return typeof native === "boolean" ? native : !!item.system?.equipped?.value;
+};
+// Foundry subtype modules (e.g. archives3) keep the WFRP model/tags, but namespace
+// the document type. Match the same semantic tags used by actor.itemTags/sheets.
+export function itemKind(item) {
+  const system = item?.system ?? {}, tags = system.tags;
+  const tagged = name => typeof tags?.has === "function" ? tags.has(name) : Array.isArray(tags) && tags.includes(name);
+  for (const [kind, modelFlag] of [["armour", "isArmour"], ["weapon", "isWeapon"], ["container", "isContainer"], ["trapping", "isTrapping"]]) {
+    if (item?.type === kind || system[modelFlag] === true || tagged(kind)) return kind;
+  }
+  return item?.type ?? "";
+}
+export function category(item) {
+  const kind = itemKind(item);
+  return kind === "armour" || kind === "weapon" ? kind
+    : kind === "trapping" && item.system?.trappingType?.value === "clothingAccessories" ? "clothing" : null;
+}
 export const gearOf = actor => itemsOf(actor).filter(i => category(i));
 export const covers = item => ZONES.filter(z => number(item.system.AP?.[z]) > 0);
 export const durable = item => Math.max(0, number(item.system.properties?.qualities?.durable?.value));
@@ -30,14 +46,14 @@ export function containerPath(actor, item) {
     if (visited.has(id)) return { names: names.reverse(), invalid: true };
     visited.add(id);
     const parent = items.get(id);
-    if (!parent || parent.type !== "container") return { names: names.reverse(), invalid: true };
+    if (!parent || itemKind(parent) !== "container") return { names: names.reverse(), invalid: true };
     names.push(parent.name);
     id = parent.system.location?.value;
   }
   return { names: names.reverse(), invalid: false };
 }
 export function armourView(actor) {
-  const armour = gearOf(actor).filter(i => i.type === "armour" && equipped(i));
+  const armour = gearOf(actor).filter(i => category(i) === "armour" && equipped(i));
   return ZONES.map(zone => {
     const layers = armour.filter(i => covers(i).includes(zone));
     const max = layers.reduce((n, i) => n + number(i.system.AP[zone]), 0);
@@ -53,7 +69,7 @@ export function armourView(actor) {
 export function damageUpdate(actor, itemId, zone, value, isGM) {
   if (!isGM) fail("gmOnly");
   const item = itemsOf(actor).find(i => i.id === itemId);
-  if (!item || item.type !== "armour" || !equipped(item) || !covers(item).includes(zone)) fail("stale");
+  if (!item || category(item) !== "armour" || !equipped(item) || !covers(item).includes(zone)) fail("stale");
   const max = number(item.system.AP[zone]) + durable(item);
   if (!Number.isInteger(value) || value < 0 || value > max) fail("damageRange", { max });
   return { _id: item.id, [`system.APdamage.${zone}`]: value };
@@ -64,7 +80,7 @@ export function fingerprint(actor) {
     settings: actor.system?.settings?.equipPoints, effects: actor._source?.effects ?? [],
     items: itemsOf(actor).map(i => {
       const s = i._source?.system ?? i.system;
-      return [i.id, i.type, i.name, s.equipped?.value, s.location?.value, s.quantity?.value,
+      return [i.id, i.type, itemKind(i), i.name, s.equipped?.value, s.location?.value, s.quantity?.value,
         s.encumbrance?.value, s.carries?.value, s.AP, s.APdamage, s.armorType?.value,
         s.twohanded?.value, s.offhand?.value, s.qualities, s.trappingType?.value, i._source?.effects ?? []];
     }).sort((a, b) => a[0].localeCompare(b[0])) });
@@ -74,15 +90,15 @@ export function suggestedRemovals(actor, equipIds) {
   const incoming = gearOf(actor).filter(i => equipIds.includes(i.id));
   return gearOf(actor).filter(old => equipped(old) && !equipIds.includes(old.id) && !prefs.keep.includes(old.id)
     && incoming.some(next => {
-      if (old.type === "armour" && next.type === "armour") return old.system.armorType?.value === next.system.armorType?.value
+      if (category(old) === "armour" && category(next) === "armour") return old.system.armorType?.value === next.system.armorType?.value
         && covers(old).some(z => covers(next).includes(z));
-      if (old.type === "weapon" && next.type === "weapon") return true;
+      if (category(old) === "weapon" && category(next) === "weapon") return true;
       return category(old) === "clothing" && category(next) === "clothing" && !!prefs.slots[old.id]
         && prefs.slots[old.id] === prefs.slots[next.id];
     })).map(i => i.id);
 }
 export function validatePreferences(actor, preferences) {
-  const all = itemsOf(actor), ids = new Set(all.filter(i => i.type === "container").map(i => i.id));
+  const all = itemsOf(actor), ids = new Set(all.filter(i => itemKind(i) === "container").map(i => i.id));
   for (const key of ["armour", "weapon", "clothing"]) {
     const id = preferences.containers?.[key] ?? "";
     if (id && !ids.has(id)) fail("missingContainer");
@@ -110,21 +126,21 @@ export function buildPlan(actor, { equipIds = [], removeIds = [], limitWeapons =
   const changes = [];
   for (const item of takeOff) {
     const destination = prefs.containers[category(item)] ?? "";
-    if (destination && byId.get(destination)?.type !== "container") fail("missingContainer", { name: item.name });
+    if (destination && itemKind(byId.get(destination)) !== "container") fail("missingContainer", { name: item.name });
     if (destination && containerPath(actor, byId.get(destination)).invalid) fail("badContainer");
     changes.push({ id: item.id, equip: false, location: destination, item });
   }
   for (const item of putOn) changes.push({ id: item.id, equip: true, location: "", item });
 
   // Respect the system's optional equipped weapon limit, including weapons being kept.
-  const finalWeapons = gear.filter(i => i.type === "weapon" && (equipIds.includes(i.id) || equipped(i) && !removeIds.includes(i.id)));
+  const finalWeapons = gear.filter(i => category(i) === "weapon" && (equipIds.includes(i.id) || equipped(i) && !removeIds.includes(i.id)));
   const points = finalWeapons.reduce((n, i) => n + (i.system.twohanded?.value ? 2 : 1), 0);
   const maxPoints = number(actor.system?.settings?.equipPoints ?? 2);
-  if (putOn.some(i => i.type === "weapon") && limitWeapons && actor.type !== "vehicle" && points > maxPoints) fail("weaponLimit", { points, max: maxPoints });
+  if (putOn.some(i => category(i) === "weapon") && limitWeapons && actor.type !== "vehicle" && points > maxPoints) fail("weaponLimit", { points, max: maxPoints });
 
   const projected = new Map(changes.map(c => [c.id, c]));
   const capacities = [];
-  for (const container of all.filter(i => i.type === "container")) {
+  for (const container of all.filter(i => itemKind(i) === "container")) {
     // Same direct-child accounting as WFRP's inventory sheet. Stored gear loses the worn encumbrance discount.
     const used = all.reduce((sum, item) => {
       const change = projected.get(item.id);
@@ -140,14 +156,14 @@ export function buildPlan(actor, { equipIds = [], removeIds = [], limitWeapons =
     if (receives) capacities.push({ name: container.name, used, max });
   }
   const warnings = [];
-  for (const item of takeOff.filter(i => i.type === "armour" && covers(i).length > 1)) warnings.push({ key: "wholeItem", name: item.name });
+  for (const item of takeOff.filter(i => category(i) === "armour" && covers(i).length > 1)) warnings.push({ key: "wholeItem", name: item.name });
   // Assign the secondary weapon after equip updates; WFRP resets offhand when equipped changes.
   const handOrder = [...finalWeapons].sort((a, b) => Number(!!a.system.properties?.qualities?.shield) - Number(!!b.system.properties?.qualities?.shield)
     || Number(!!a.system.offhand?.value) - Number(!!b.system.offhand?.value));
   const offhands = handOrder.map((item, index) => ({ id: item.id, value: index === 1 && points === 2 && !item.system.twohanded?.value }));
   return { actorUuid: actor.uuid, fingerprint: fingerprint(actor), changes, warnings, capacities, offhands,
     before: changes.map(c => ({ id: c.id, equip: equipped(c.item), location: c.item.system.location?.value ?? "", offhand: !!c.item.system.offhand?.value })),
-    weaponBefore: gear.filter(i => i.type === "weapon").map(i => ({ id: i.id, offhand: !!i.system.offhand?.value })) };
+    weaponBefore: gear.filter(i => category(i) === "weapon").map(i => ({ id: i.id, offhand: !!i.system.offhand?.value })) };
 }
 
 const busyActors = new Set();
@@ -178,7 +194,7 @@ export async function executePlan(actor, plan, { canEdit = false, limitWeapons =
     await update(checked.changes.filter(c => !c.equip).map(gearUpdate));
     // Sequential equips let WFRP check the current weapon limit after each update.
     for (const change of checked.changes.filter(c => c.equip)) await update([gearUpdate(change)]);
-    if (checked.changes.some(c => c.item.type === "weapon")) await update(checked.offhands.map(c => ({ _id: c.id, "system.offhand.value": c.value })));
+    if (checked.changes.some(c => category(c.item) === "weapon")) await update(checked.offhands.map(c => ({ _id: c.id, "system.offhand.value": c.value })));
     for (const change of checked.changes) {
       const item = itemsOf(actor).find(i => i.id === change.id);
       if (!item || equipped(item) !== change.equip || (item.system.location?.value ?? "") !== change.location) fail("updateRejected");
