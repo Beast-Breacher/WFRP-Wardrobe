@@ -41,16 +41,23 @@ export function prefsOf(actor) {
 export function containerPath(actor, item) {
   const items = new Map(itemsOf(actor).map(i => [i.id, i]));
   const names = [], visited = new Set([item.id]);
-  let id = item.system.location?.value;
+  let child = item, id = child.system.location?.value;
   while (id) {
-    if (visited.has(id)) return { names: names.reverse(), invalid: true };
+    if (visited.has(id)) return { names: names.reverse(), invalid: true, reason: id === child.id ? "self" : "cycle", reference: id };
     visited.add(id);
     const parent = items.get(id);
-    if (!parent || itemKind(parent) !== "container") return { names: names.reverse(), invalid: true };
+    if (!parent || itemKind(parent) !== "container") return { names: names.reverse(), invalid: true, reason: "missing", reference: id };
     names.push(parent.name);
-    id = parent.system.location?.value;
+    child = parent;
+    id = child.system.location?.value;
   }
   return { names: names.reverse(), invalid: false };
+}
+/** Explicitly requested repair only: clear a container's self-parent, preserve its contents. */
+export function containerRepairUpdate(actor, itemId) {
+  const container = itemsOf(actor).find(i => i.id === itemId);
+  if (!container || itemKind(container) !== "container" || container.system.location?.value !== container.id) fail("stale");
+  return { _id: container.id, "system.location.value": "" };
 }
 export function armourView(actor) {
   const armour = gearOf(actor).filter(i => category(i) === "armour" && equipped(i));
@@ -102,7 +109,7 @@ export function validatePreferences(actor, preferences) {
   for (const key of ["armour", "weapon", "clothing"]) {
     const id = preferences.containers?.[key] ?? "";
     if (id && !ids.has(id)) fail("missingContainer");
-    if (id && containerPath(actor, all.find(i => i.id === id)).invalid) fail("badContainer");
+    if (id && containerPath(actor, all.find(i => i.id === id)).invalid) fail("badContainer", { name: all.find(i => i.id === id).name });
   }
   const clothing = new Set(all.filter(i => category(i) === "clothing").map(i => i.id));
   const validSlots = new Set(["head", "neck", "shoulders", "back", "body", "arms", "hands", "waist", "ring1", "ring2", "feet"]);
@@ -127,7 +134,7 @@ export function buildPlan(actor, { equipIds = [], removeIds = [], limitWeapons =
   for (const item of takeOff) {
     const destination = prefs.containers[category(item)] ?? "";
     if (destination && itemKind(byId.get(destination)) !== "container") fail("missingContainer", { name: item.name });
-    if (destination && containerPath(actor, byId.get(destination)).invalid) fail("badContainer");
+    if (destination && containerPath(actor, byId.get(destination)).invalid) fail("badContainer", { name: byId.get(destination).name });
     changes.push({ id: item.id, equip: false, location: destination, item });
   }
   for (const item of putOn) changes.push({ id: item.id, equip: true, location: "", item });

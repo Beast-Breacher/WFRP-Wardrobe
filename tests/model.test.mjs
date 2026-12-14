@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ID, ZONES, armourView, damageUpdate, currentAP, buildPlan, executePlan, fingerprint,
-  suggestedRemovals, containerPath, prefsOf, validatePreferences, gearOf, itemKind, category, equipped } from "../scripts/model.js";
+  suggestedRemovals, containerPath, containerRepairUpdate, prefsOf, validatePreferences, gearOf, itemKind, category, equipped } from "../scripts/model.js";
 import { translations } from "../scripts/strings.js";
 
 const item = (id, type, system = {}) => ({ id, type, name: id, system: structuredClone({
@@ -195,6 +195,60 @@ test("missing and cyclic destinations are rejected before mutations", () => {
   const bag = item("bag", "container", { carries: { value: 10 }, location: { value: "bag" } });
   a.items.push(bag); a.flags[ID].preferences.containers.armour = "bag";
   assert.throws(() => buildPlan(a, { removeIds: ["mail"] }), code("badContainer"));
+});
+test("settings identify the selected self-parent bag even when another chosen bag is valid", () => {
+  const warehouse = item("warehouse", "container", { location: { value: "warehouse" } });
+  warehouse.name = "Склад брони";
+  const backpack = item("backpack", "container");
+  const a = actor([warehouse, backpack]);
+  const prefs = { containers: { armour: "warehouse", weapon: "backpack", clothing: "backpack" } };
+  assert.deepEqual(containerPath(a, warehouse), { names: [], invalid: true, reason: "self", reference: "warehouse" });
+  assert.throws(() => validatePreferences(a, prefs), error => error.code === "badContainer" && error.details.name === "Склад брони");
+  assert.equal(a.calls.length, 0);
+  assert.equal(warehouse.system.location.value, "warehouse");
+  assert.doesNotThrow(() => validatePreferences(a, { containers: { armour: "backpack", weapon: "backpack", clothing: "backpack" } }));
+});
+test("explicit self-parent repair keeps contents and permits one common bag for all categories", async () => {
+  const bag = item("bag", "custom.container", { tags: ["container"], location: { value: "bag" }, carries: { value: 20 } });
+  const stored = item("stored", "trapping", { location: { value: "bag" } });
+  const mail = armour("mail", { body: 2 }, worn), sword = item("sword", "weapon", worn);
+  const a = actor([bag, stored, mail, sword]);
+  const update = containerRepairUpdate(a, bag.id);
+  assert.deepEqual(update, { _id: "bag", "system.location.value": "" });
+  assert.equal(bag.system.location.value, "bag", "Generating repair does not mutate any document");
+  await a.updateEmbeddedDocuments("Item", [update]);
+  assert.equal(stored.system.location.value, "bag");
+  assert.equal(a.items.length, 4);
+  const prefs = validatePreferences(a, { containers: { armour: "bag", weapon: "bag", clothing: "bag" } });
+  a.flags[ID].preferences = prefs;
+  await executePlan(a, buildPlan(a, { removeIds: ["mail", "sword"] }), { canEdit: true });
+  assert.ok([stored, mail, sword].every(i => i.system.location.value === "bag"));
+  assert.equal(bag.system.location.value, "");
+});
+test("nested container paths identify the self-parent ancestor without moving their contents", async () => {
+  const parent = item("parent", "container", { location: { value: "parent" } });
+  const child = item("child", "container", { location: { value: "parent" } });
+  const gear = item("gear", "weapon", { location: { value: "child" } });
+  const a = actor([parent, child, gear]);
+  const issue = containerPath(a, gear);
+  assert.deepEqual(issue, { names: ["parent", "child"], invalid: true, reason: "self", reference: "parent" });
+  await a.updateEmbeddedDocuments("Item", [containerRepairUpdate(a, issue.reference)]);
+  assert.deepEqual(containerPath(a, gear), { names: ["parent", "child"], invalid: false });
+  assert.equal(child.system.location.value, "parent");
+  assert.equal(gear.system.location.value, "child");
+});
+test("self-parent repair refuses multi-container cycles, missing references and unrelated items", () => {
+  const a = actor([
+    item("first", "container", { location: { value: "second" } }),
+    item("second", "container", { location: { value: "first" } }),
+    item("missing", "container", { location: { value: "deleted" } }),
+    item("weapon", "weapon", { location: { value: "weapon" } })
+  ]);
+  assert.equal(containerPath(a, a.items[0]).reason, "cycle");
+  assert.equal(containerPath(a, a.items[2]).reason, "missing");
+  for (const id of ["first", "second", "missing", "deleted", "weapon"]) assert.throws(() => containerRepairUpdate(a, id), code("stale"));
+  assert.throws(() => validatePreferences(a, { containers: { armour: "first" } }), code("badContainer"));
+  assert.equal(a.calls.length, 0);
 });
 test("clothing defaults to staying on, explicit slots allow replacement", () => {
   const a = actor([item("shirt", "trapping", { ...worn, trappingType: { value: "clothingAccessories" } }), item("coat", "trapping", { trappingType: { value: "clothingAccessories" } })]);

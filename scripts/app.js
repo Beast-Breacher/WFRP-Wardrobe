@@ -1,5 +1,5 @@
 import { ID, ZONES, WardrobeError, itemsOf, gearOf, itemKind, category, equipped, covers, currentAP, durable,
-  prefsOf, armourView, containerPath, fingerprint, suggestedRemovals, buildPlan, executePlan, damageUpdate, validatePreferences } from "./model.js";
+  prefsOf, armourView, containerPath, containerRepairUpdate, fingerprint, suggestedRemovals, buildPlan, executePlan, damageUpdate, validatePreferences } from "./model.js";
 import { t } from "./strings.js";
 import { silhouette as shapes, anchors, outline, viewBox, drawOrder } from "./mannequin.js";
 
@@ -14,6 +14,44 @@ export function reportError(error) {
 }
 export const canEdit = actor => !!actor && (game.user.isGM || actor.isOwner);
 const ruleLimit = () => !!game.settings.get("wfrp4e", "limitEquippedWeapons");
+const folderId = folder => typeof folder === "string" ? folder : folder?.id ?? folder?._id ?? "";
+const folderParent = folder => folder.folder ?? folder._source?.folder;
+const actorSearch = value => String(value ?? "").trim().toLocaleLowerCase().replaceAll("ё", "е");
+
+/** Only populated Actor folders and their ancestors, with safe handling of missing/cyclic parents. */
+export function actorFolderTree(actors, folders = []) {
+  const documents = new Map(Array.from(folders?.contents ?? folders).filter(f => !f.type || f.type === "Actor").map(f => [folderId(f), f]));
+  for (const actor of actors) {
+    let folder = actor.folder ?? actor._source?.folder;
+    const visited = new Set();
+    while (folder && typeof folder === "object" && folderId(folder) && !visited.has(folderId(folder))) {
+      visited.add(folderId(folder)); documents.set(folderId(folder), folder); folder = folderParent(folder);
+    }
+  }
+  const used = new Set();
+  for (const actor of actors) {
+    let id = folderId(actor.folder ?? actor._source?.folder);
+    const visited = new Set();
+    while (documents.has(id) && !visited.has(id)) { visited.add(id); used.add(id); id = folderId(folderParent(documents.get(id))); }
+  }
+  const nodes = new Map([...used].map(id => { const folder = documents.get(id); return [id, { id, name: folder.name ?? "", sort: Number(folder.sort) || 0, parentId: folderId(folderParent(folder)), actors: [], children: [], count: 0 }]; }));
+  const root = { actors: [], children: [] };
+  for (const actor of actors) (nodes.get(folderId(actor.folder ?? actor._source?.folder)) ?? root).actors.push(actor);
+  for (const node of nodes.values()) {
+    let parent = nodes.get(node.parentId), cursor = parent;
+    const visited = new Set([node.id]);
+    while (cursor) { if (visited.has(cursor.id)) { parent = null; break; } visited.add(cursor.id); cursor = nodes.get(cursor.parentId); }
+    (parent ?? root).children.push(node);
+  }
+  const sort = branch => {
+    branch.actors.sort((a, b) => a.name.localeCompare(b.name));
+    branch.children.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+    branch.count = branch.actors.length + branch.children.reduce((count, child) => count + sort(child), 0);
+    return branch.count;
+  };
+  sort(root);
+  return root;
+}
 
 export function mannequin(zones, selected) {
   return `<svg class="ww-mannequin" viewBox="${viewBox}" role="group" aria-label="${label("chooseZone")}">
@@ -44,6 +82,8 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     this.zone = "body";
     this.view = "overview";
     this.includeNPCs = false;
+    this.actorQuery = "";
+    this.collapsedFolders = new Set();
     this.selection = new Set();
     this.removals = new Set();
     this.manualRemovals = new Map();
@@ -86,18 +126,46 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     root.addEventListener("submit", event => event.preventDefault());
     root.addEventListener("change", event => this.changed(event).catch(reportError));
     root.querySelector("[data-ww-search]")?.addEventListener("input", event => { this.query = event.target.value; this.filterRows(); });
+    root.querySelector("[data-ww-actor-search]")?.addEventListener("input", event => { this.actorQuery = event.target.value; this.filterActors(); });
     this.filterRows();
+    this.filterActors();
   }
   html() {
     if (this.masterView && !game.user.isGM) throw new WardrobeError("gmOverviewOnly");
-    const actor = this.actor;
     return `<div class="ww-root" aria-busy="${this.pending}">
       <aside class="ww-sidebar"><h2>${label("group")}</h2>
+      <div class="ww-actor-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-ww-actor-search placeholder="${label("actorSearch")}" aria-label="${label("actorSearch")}" value="${e(this.actorQuery)}"></div>
       ${game.user.isGM ? `<label class="ww-checkbox ww-npc"><input type="checkbox" data-ww-npc${check(this.includeNPCs)}>${label("allActors")}</label>` : ""}
-      <nav aria-label="${label("chooseActor")}">${this.actors().map(a => `<button type="button" class="ww-actor ${a.uuid === actor?.uuid ? "is-active" : ""}" data-ww-action="actor" data-uuid="${e(a.uuid)}" aria-pressed="${a.uuid === actor?.uuid}"><img src="${e(a.img)}" alt=""><span>${e(a.name)}${a.isToken ? " <small>Token</small>" : ""}</span></button>`).join("")}</nav>
+      <nav aria-label="${label("chooseActor")}">${this.actorTreeHTML()}<p class="ww-empty ww-no-actors" hidden>${label("noActorMatches")}</p></nav>
       ${game.user.isGM ? `<div class="ww-sidebar-footer">${btn("macro", "createMacro", "scroll")}</div>` : ""}</aside>
-      <main class="ww-main">${actor ? this.actorHTML() : `<p class="ww-empty">${label("noActors")}</p>`}</main>
+      <main class="ww-main">${this.actor ? this.actorHTML() : `<p class="ww-empty">${label("noActors")}</p>`}</main>
     </div>`;
+  }
+  actorTreeHTML() {
+    const tree = actorFolderTree(this.actors(), game.folders ?? []);
+    const actorButton = a => `<button type="button" class="ww-actor ${a.uuid === this.actor?.uuid ? "is-active" : ""}" data-ww-actor-entry data-ww-actor-name="${e(actorSearch(a.name))}" data-ww-action="actor" data-uuid="${e(a.uuid)}" aria-pressed="${a.uuid === this.actor?.uuid}"><img src="${e(a.img)}" alt=""><span>${e(a.name)}${a.isToken ? " <small>Token</small>" : ""}</span></button>`;
+    const folderHTML = node => `<section class="ww-actor-folder" data-ww-folder="${e(node.id)}"><button type="button" class="ww-folder-toggle" data-ww-action="folder" data-folder="${e(node.id)}" aria-expanded="${!this.collapsedFolders.has(node.id)}"><i class="fa-solid fa-chevron-down ww-folder-chevron" aria-hidden="true"></i><i class="fa-solid fa-folder" aria-hidden="true"></i><span>${e(node.name)}</span><small data-ww-folder-count>${node.count}</small></button><div class="ww-folder-children" ${this.collapsedFolders.has(node.id) ? "hidden" : ""}>${node.children.map(folderHTML).join("")}${node.actors.map(actorButton).join("")}</div></section>`;
+    return `${tree.children.map(folderHTML).join("")}${tree.actors.length && tree.children.length ? `<div class="ww-unfiled-label">${label("unfiledActors")}</div>` : ""}${tree.actors.map(actorButton).join("")}`;
+  }
+  filterActors() {
+    if (!this.masterView) return;
+    const nav = this.element.querySelector('.ww-sidebar nav');
+    if (!nav) return;
+    const query = actorSearch(this.actorQuery);
+    const rows = Array.from(nav.querySelectorAll("[data-ww-actor-entry]"));
+    for (const row of rows) row.hidden = !!query && !row.dataset.wwActorName.includes(query);
+    for (const folder of Array.from(nav.querySelectorAll("[data-ww-folder]")).reverse()) {
+      const matches = Array.from(folder.querySelectorAll("[data-ww-actor-entry]")).filter(row => !row.hidden).length;
+      folder.hidden = matches === 0;
+      const toggle = folder.querySelector(".ww-folder-toggle"), children = folder.querySelector(".ww-folder-children");
+      const expanded = !!query || !this.collapsedFolders.has(folder.dataset.wwFolder);
+      toggle.setAttribute("aria-expanded", String(expanded)); children.hidden = !expanded;
+      folder.querySelector("[data-ww-folder-count]").textContent = String(matches);
+    }
+    const empty = nav.querySelector(".ww-no-actors");
+    if (empty) empty.hidden = rows.some(row => !row.hidden);
+    const unfiled = nav.querySelector(".ww-unfiled-label");
+    if (unfiled) unfiled.hidden = !rows.some(row => !row.hidden && !row.closest("[data-ww-folder]"));
   }
   actorHTML() {
     const actor = this.actor;
@@ -148,10 +216,21 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
       <input type="checkbox" data-ww-${removing ? "removal" : "selection"}="${e(item.id)}"${check(selected)}><img src="${e(item.img)}" alt=""><span class="ww-candidate-name">${e(item.name)}<small>${cat === "armour" ? covers(item).map(z => label(z)).join(" · ") : label(cat)}</small><small class="${path.invalid ? "ww-warning-text" : ""}">${path.invalid ? label("invalidPath") : path.names.length ? e(path.names.join(" / ")) : label("inventory")}</small></span><span class="ww-quantity" title="${label("quantity")}">×${e(item.system.quantity?.value ?? 1)}</span>${prefs.keep.includes(item.id) ? `<span class="ww-keep-badge">${label("keptBadge")}</span>` : ""}</label>`;
   }
   settingsHTML() {
-    const prefs = prefsOf(this.actor), all = itemsOf(this.actor), containers = all.filter(i => itemKind(i) === "container"), clothing = all.filter(i => category(i) === "clothing");
+    const prefs = this.settingsDraft ?? prefsOf(this.actor), all = itemsOf(this.actor), containers = all.filter(i => itemKind(i) === "container"), clothing = all.filter(i => category(i) === "clothing");
     const slots = ["head", "neck", "shoulders", "back", "body", "arms", "hands", "waist", "ring1", "ring2", "feet"];
+    const warnings = new Map();
+    for (const id of Object.values(prefs.containers)) {
+      const selected = containers.find(c => c.id === id);
+      if (!selected) continue;
+      const path = containerPath(this.actor, selected);
+      if (!path.invalid) continue;
+      const faulty = containers.find(c => c.id === path.reference) ?? selected;
+      const key = path.reason === "self" ? faulty.id : selected.id;
+      warnings.set(key, `<div class="ww-warning ww-container-warning"><p>${label(path.reason === "self" ? "selfContainerHint" : "invalidContainerHint", { name: path.reason === "self" ? faulty.name : selected.name })}</p>${path.reason === "self" ? btn("repair-container", "repairContainer", "link-slash", `data-id="${e(faulty.id)}"`) : ""}</div>`);
+    }
     return `<section class="ww-settings"><h2>${label("options")}</h2><p>${label("storageHint")}</p>
       <div class="ww-storage-grid">${["armour", "weapon", "clothing"].map(cat => `<label><span>${label(cat)}</span><select data-ww-storage="${cat}"><option value="">${label("inventory")}</option>${containers.map(c => `<option value="${e(c.id)}" ${prefs.containers[cat] === c.id ? "selected" : ""}>${e([...containerPath(this.actor, c).names, c.name].join(" / "))} (${e(c.system.carries?.value ?? 0)})</option>`).join("")}${prefs.containers[cat] && !containers.some(c => c.id === prefs.containers[cat]) ? `<option value="${e(prefs.containers[cat])}" selected disabled>${label("missingContainer")}</option>` : ""}</select></label>`).join("")}</div>
+      ${[...warnings.values()].join("")}
       <h3>${label("keptClothing")}</h3><p class="ww-note">${label("keepHint")}</p>
       <div class="ww-clothing-settings">${clothing.map(i => `<div class="ww-clothing-row"><label class="ww-checkbox"><input type="checkbox" data-ww-keep="${e(i.id)}"${check(prefs.keep.includes(i.id))}>${e(i.name)}</label><select data-ww-slot="${e(i.id)}" aria-label="${label("slot")}: ${e(i.name)}"><option value="">${label("noSlot")}</option>${slots.map(slot => `<option value="${slot}" ${prefs.slots[i.id] === slot ? "selected" : ""}>${label(slot)}</option>`).join("")}</select></div>`).join("") || `<p class="ww-empty">${label("noClothing")}</p>`}</div>
       <footer class="ww-footer">${btn("close", "cancel")}${btn("save-settings", "save", "check", 'class="ww-primary"')}</footer></section>`;
@@ -174,6 +253,13 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     const empty = this.element.querySelector(".ww-no-matches");
     if (empty) empty.hidden = visible > 0 || rows.length === 0;
   }
+  readPreferences() {
+    const preferences = { containers: {}, keep: [], slots: {} };
+    for (const select of this.element.querySelectorAll("[data-ww-storage]")) preferences.containers[select.dataset.wwStorage] = select.value;
+    for (const box of this.element.querySelectorAll("[data-ww-keep]:checked")) preferences.keep.push(box.dataset.wwKeep);
+    for (const select of this.element.querySelectorAll("[data-ww-slot]")) if (select.value) preferences.slots[select.dataset.wwSlot] = select.value;
+    return preferences;
+  }
   syncRemovals() {
     this.removals = new Set(this.autoReplace ? suggestedRemovals(this.actor, [...this.selection]) : []);
     for (const [id, value] of this.manualRemovals) value ? this.removals.add(id) : this.removals.delete(id);
@@ -181,6 +267,11 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
   async changed(event) {
     const target = event.target;
     if (this.pending) return;
+    if (target.matches("[data-ww-storage], [data-ww-keep], [data-ww-slot]")) {
+      this.settingsDraft = this.readPreferences();
+      if (target.matches("[data-ww-storage]")) return this.render({ force: true });
+      return;
+    }
     if (target.matches("[data-ww-npc]")) { this.includeNPCs = target.checked; return this.render({ force: true }); }
     if (target.matches("[data-ww-category]")) { this.filterCategory = target.value; return this.filterRows(); }
     if (target.matches("[data-ww-selection]")) {
@@ -201,6 +292,7 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     }
     this.view = view; this.stale = false; this.plan = null; this.selection.clear(); this.removals.clear(); this.manualRemovals.clear();
     this.query = ""; this.filterCategory = "";
+    this.settingsDraft = null;
     await this.render({ force: true });
     this.snapshot = this.actor ? fingerprint(this.actor) : "";
     return this;
@@ -211,6 +303,11 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
   }
   async action(action, target) {
     if (this.masterView && !game.user.isGM) throw new WardrobeError("gmOverviewOnly");
+    if (action === "folder" && this.masterView) {
+      const id = target.dataset.folder;
+      this.collapsedFolders.has(id) ? this.collapsedFolders.delete(id) : this.collapsedFolders.add(id);
+      return this.filterActors();
+    }
     if (action === "close") return this.close();
     if (action.startsWith("equipment-")) return game.wfrp4eWardrobe.openEquipment(this.actor, { view: action.slice(10) });
     if (action === "actor") {
@@ -241,12 +338,20 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
       const update = damageUpdate(this.actor, item.id, this.zone, value, game.user.isGM);
       return this.withPending(async () => { await this.actor.updateEmbeddedDocuments("Item", [update]); await this.render({ force: true }); });
     }
+    if (action === "repair-container") {
+      this.assertFresh();
+      this.settingsDraft = this.readPreferences();
+      const update = containerRepairUpdate(this.actor, target.dataset.id);
+      return this.withPending(async () => {
+        await this.actor.updateEmbeddedDocuments("Item", [update]);
+        const repaired = itemsOf(this.actor).find(item => item.id === update._id);
+        if (!repaired || repaired.system.location?.value !== "") throw new WardrobeError("updateRejected");
+        ui.notifications.info(t("repairedContainer", { name: repaired.name }));
+      }, { refreshSnapshot: true });
+    }
     if (action === "save-settings") {
       this.assertFresh();
-      const preferences = { containers: {}, keep: [], slots: {} };
-      for (const select of this.element.querySelectorAll("[data-ww-storage]")) preferences.containers[select.dataset.wwStorage] = select.value;
-      for (const box of this.element.querySelectorAll("[data-ww-keep]:checked")) preferences.keep.push(box.dataset.wwKeep);
-      for (const select of this.element.querySelectorAll("[data-ww-slot]")) if (select.value) preferences.slots[select.dataset.wwSlot] = select.value;
+      const preferences = this.readPreferences();
       const validated = validatePreferences(this.actor, preferences);
       return this.withPending(async () => {
         if (game.modules.has(ID)) await this.actor.setFlag(ID, "preferences", validated);
@@ -268,17 +373,22 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
       });
     }
   }
-  async withPending(callback) {
+  async withPending(callback, { refreshSnapshot = false } = {}) {
     this.pending = true;
     this.element?.setAttribute("aria-busy", "true");
     const controls = this.element.querySelectorAll(".ww-root button, .ww-root input, .ww-root select");
     const enabled = Array.from(controls).filter(control => !control.disabled);
     enabled.forEach(control => control.disabled = true);
-    try { await callback(); }
+    let completed = false;
+    try { await callback(); completed = true; }
     finally {
       this.pending = false; this.element?.setAttribute("aria-busy", "false");
       enabled.forEach(control => control.disabled = false);
-      if (this.rendered) { await this.render({ force: false }); await this.invalidate(); }
+      if (this.rendered) {
+        await this.render({ force: false });
+        if (completed && refreshSnapshot) { this.snapshot = fingerprint(this.actor); this.stale = false; }
+        await this.invalidate();
+      }
     }
   }
   invalidate() {

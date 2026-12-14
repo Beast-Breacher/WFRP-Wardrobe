@@ -1,4 +1,5 @@
 const ru = {
+  actorSearch: "Найти персонажа…", noActorMatches: "Персонажи не найдены.", unfiledActors: "Без папки",
   equipmentTitle: "Снаряжение", gmOverviewOnly: "Кукла брони доступна только мастеру. Используйте кнопки «Надеть», «Снять» и «Хранилища» в чарнике.",
   title: "Экипировка и броня", wardrobe: "Экипировка", armour: "Броня", weapon: "Оружие", clothing: "Одежда и аксессуары",
   head: "Голова", body: "Туловище", rArm: "Правая рука", lArm: "Левая рука", rLeg: "Правая нога", lLeg: "Левая нога",
@@ -23,7 +24,10 @@ const ru = {
   staleNotice: "Инвентарь изменился. Обновите список перед применением.", busyLabel: "Сохранение…", createMacro: "Создать макрос", macroCreated: "Макрос добавлен в каталог макросов.",
   gmOnly: "Повреждения брони может изменять только мастер.", notOwner: "У вас нет прав владельца этого персонажа.", stale: "Данные персонажа изменились. Обновите окно и проверьте выбор заново.",
   damageRange: "Повреждения должны быть целым числом от 0 до {max}.", missingContainer: "Назначенный контейнер больше не существует. Выберите хранилище заново.",
-  badContainer: "Выбранная сумка ссылается на отсутствующий контейнер или образует цикл. Исправьте её расположение в чарнике.", overlap: "Предмет нельзя одновременно снять и надеть.",
+  badContainer: "«{name}»: сумка ссылается на отсутствующий контейнер или образует цикл. Исправьте её расположение в чарнике.", overlap: "Предмет нельзя одновременно снять и надеть.",
+  repairContainer: "Убрать ссылку на себя", repairedContainer: "Контейнер «{name}» возвращён в корень инвентаря. Содержимое сохранено.",
+  selfContainerHint: "«{name}» ссылается сама на себя. Исправление вернёт эту сумку в корень инвентаря; все вещи останутся внутри неё.",
+  invalidContainerHint: "«{name}»: цепочка контейнеров повреждена или образует цикл. Исправьте её расположение в чарнике.",
   nothingSelected: "Сначала выберите хотя бы один предмет.", weaponLimit: "Превышен лимит оружия системы: {points} / {max}. Снимите лишнее оружие.",
   containerFull: "В «{name}» не хватит места: {used} / {max}. Выберите другую сумку или инвентарь без контейнера.", busy: "Для этого персонажа уже выполняется переодевание.",
   updateRejected: "Система отклонила обновление предмета.", rolledBack: "Переодевание не завершено. Исходная экипировка восстановлена. Причина: {reason}",
@@ -33,6 +37,7 @@ const ru = {
   source: "Откуда", destination: "Куда", noClothing: "В инвентаре нет одежды и аксессуаров.", toolbarHint: "Управление экипировкой персонажа", multipleZones: "Защищает несколько зон", readOnly: "Только просмотр"
 };
 const en = {
+  actorSearch: "Find a character…", noActorMatches: "No characters found.", unfiledActors: "Unfiled",
   equipmentTitle: "Equipment", gmOverviewOnly: "The armour overview is GM only. Use Equip, Unequip and Storage on your character sheet.",
   title: "Equipment & Armour", wardrobe: "Equipment", armour: "Armour", weapon: "Weapons", clothing: "Clothing & accessories",
   head: "Head", body: "Body", rArm: "Right arm", lArm: "Left arm", rLeg: "Right leg", lLeg: "Left leg",
@@ -57,7 +62,10 @@ const en = {
   staleNotice: "Inventory changed. Refresh the list before applying.", busyLabel: "Saving…", createMacro: "Create macro", macroCreated: "Macro added to the macro directory.",
   gmOnly: "Only the GM may change armour damage.", notOwner: "You do not own this character.", stale: "The character changed. Refresh and review your selection again.",
   damageRange: "Damage must be a whole number between 0 and {max}.", missingContainer: "A configured container no longer exists. Choose storage again.",
-  badContainer: "This bag references a missing container or a container cycle. Fix its location on the character sheet.", overlap: "An item cannot be equipped and unequipped in the same change.",
+  badContainer: "“{name}” references a missing container or a container cycle. Fix its location on the character sheet.", overlap: "An item cannot be equipped and unequipped in the same change.",
+  repairContainer: "Remove self-reference", repairedContainer: "“{name}” returned to the inventory root. Contents preserved.",
+  selfContainerHint: "“{name}” refers to itself. Repair moves this bag to the inventory root; all items remain inside it.",
+  invalidContainerHint: "“{name}” has a broken or cyclic container path. Fix its location on the character sheet.",
   nothingSelected: "Select at least one item first.", weaponLimit: "System weapon limit exceeded: {points} / {max}. Unequip additional weapons.",
   containerFull: "“{name}” has insufficient space: {used} / {max}. Choose another bag or inventory without a container.", busy: "An equipment change is already running for this character.",
   updateRejected: "The system rejected an item update.", rolledBack: "Equipment change failed. Original equipment restored. Reason: {reason}",

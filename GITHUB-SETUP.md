@@ -7,11 +7,11 @@
 1. Используйте публичный репозиторий [Beast-Breacher/WFRP-Wardrobe](https://github.com/Beast-Breacher/WFRP-Wardrobe), указанный в манифесте.
 2. Загрузите в него содержимое папки `wfrp4e-wardrobe`. Каталоги `dist` и `node_modules` не загружайте. В архиве `wfrp4e-wardrobe-source.zip` уже отобраны нужные файлы, включая `.github/workflows/release.yml`.
 3. Проверьте успешное завершение **Actions → Check and release**. Он запускает тесты и собирает установочный пакет; адрес репозитория берётся из `GITHUB_REPOSITORY` автоматически. Ручная замена URL в исходниках не требуется.
-4. После успешных тестов в `main` workflow сам создаёт обычный релиз **v0.2.0** из версии в `module.json` и `package.json`, с тегом на проверенном коммите. Также можно запускать публикацию существующим тегом:
+4. После успешных тестов в `main` workflow сам создаёт обычный релиз **v0.3.0** из версии в `module.json` и `package.json`, с тегом на проверенном коммите. Также можно запускать публикацию существующим тегом:
 
 ```powershell
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 Workflow создаёт публичный GitHub Release с `module.json`, `wfrp4e-wardrobe.zip` и `SHA256SUMS`. При запуске на теге сборка остановится, если тег не соответствует версии. Уже опубликованная версия не перезаписывается: для исправлений нужно увеличить версию.
@@ -41,7 +41,7 @@ node --test tests/*.test.mjs
 node tools/release.mjs --repo Beast-Breacher/WFRP-Wardrobe --source
 ```
 
-В `dist` будут `module.json`, `wfrp4e-wardrobe.zip`, `SHA256SUMS`, исходники `wfrp4e-wardrobe-source.zip` и распакованная папка модуля. Загрузите первые три файла в обычный GitHub Release с тегом v0.2.0. Проверьте, что `download` в манифесте совпадает с адресом прикреплённого ZIP.
+В `dist` будут `module.json`, `wfrp4e-wardrobe.zip`, `SHA256SUMS`, исходники `wfrp4e-wardrobe-source.zip` и распакованная папка модуля. Загрузите первые три файла в обычный GitHub Release с тегом v0.3.0. Проверьте, что `download` в манифесте совпадает с адресом прикреплённого ZIP.
 
 Команда `node tools/release.mjs` без аргументов использует адрес из исходного манифеста. Параметр `--repo` или переменная `GITHUB_REPOSITORY` позволяют переопределить адрес для другого репозитория. При ручной установке распакуйте содержимое установочного ZIP в `Data/modules/wfrp4e-wardrobe/`.
 

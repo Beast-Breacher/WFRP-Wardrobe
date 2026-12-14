@@ -94,6 +94,9 @@ export function activate() {
   }
   for (const hook of ["renderActorSheetV2", "renderBaseWFRP4eActorSheet", "renderActorSheet"]) Hooks.on(hook, injectToolbar);
   for (const kind of ["Actor", "Item", "ActiveEffect"]) for (const operation of ["create", "update", "delete"]) Hooks.on(`${operation}${kind}`, refresh);
+  for (const operation of ["create", "update", "delete"]) Hooks.on(`${operation}Folder`, folder => {
+    if (folder.type === "Actor" && !folder.pack && application?.rendered) Promise.resolve(application.invalidate()).catch(reportError);
+  });
   Hooks.on("updateUser", () => [application, ...equipmentApplications.values()].forEach(app => Promise.resolve(app?.invalidate()).catch(reportError)));
   Hooks.on("deleteActor", actor => {
     if (application?.actor?.uuid === actor.uuid) { application.actor = null; application.start("overview").catch(reportError); }
