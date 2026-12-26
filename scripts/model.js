@@ -38,6 +38,46 @@ export function prefsOf(actor) {
   return { containers: { armour: "", weapon: "", clothing: "", ...prefs.containers },
     keep: Array.isArray(prefs.keep) ? prefs.keep : gearOf(actor).filter(i => category(i) === "clothing").map(i => i.id), slots: prefs.slots ?? {} };
 }
+/** Saved IDs deliberately survive deleted inventory items, so applying a set cannot be partial. */
+export function presetsOf(actor) {
+  const stored = actor?.flags?.[ID]?.presets ?? actor?.flags?.world?.wfrp4eWardrobePresets;
+  if (!Array.isArray(stored)) return [];
+  return stored.filter(p => p && typeof p === "object" && !Array.isArray(p)).map(p => {
+    const itemIds = Array.isArray(p.itemIds) ? [...new Set(p.itemIds.filter(id => typeof id === "string" && id))] : [];
+    return { id: typeof p.id === "string" ? p.id : "", name: typeof p.name === "string" ? p.name : "", itemIds,
+      itemNames: Object.fromEntries(itemIds.map(id => [id, typeof p.itemNames?.[id] === "string" ? p.itemNames[id] : id])),
+      replace: p.replace !== false };
+  });
+}
+export function presetUpdate(actor, value = {}) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail("presetInvalid");
+  let { id, name, itemIds, replace = true } = value;
+  if (typeof id !== "string" || !id.trim() || typeof replace !== "boolean" || !Array.isArray(itemIds)
+    || itemIds.some(itemId => typeof itemId !== "string" || !itemId)) fail("presetInvalid");
+  name = typeof name === "string" ? name.trim() : "";
+  if (!name || name.length > 80) fail("presetName");
+  const presets = presetsOf(actor), folded = name.normalize("NFKC").toLocaleLowerCase();
+  if (presets.some(p => p.id !== id && p.name.trim().normalize("NFKC").toLocaleLowerCase() === folded)) fail("presetNameExists");
+  itemIds = [...new Set(itemIds)];
+  if (!itemIds.length) fail("nothingSelected");
+  const gear = new Map(gearOf(actor).map(i => [i.id, i]));
+  const missing = itemIds.filter(itemId => !gear.has(itemId));
+  if (missing.length) {
+    const old = presets.find(p => p.id === id);
+    fail("presetMissingItems", { names: missing.map(itemId => old?.itemNames[itemId] ?? itemId).join(", ") });
+  }
+  const next = { id, name, itemIds, itemNames: Object.fromEntries(itemIds.map(itemId => [itemId, gear.get(itemId).name])), replace };
+  const index = presets.findIndex(p => p.id === id);
+  if (index === -1) presets.push(next);
+  else presets[index] = next;
+  return presets;
+}
+export function presetDelete(actor, id) {
+  if (typeof id !== "string" || !id.trim()) fail("presetInvalid");
+  const presets = presetsOf(actor);
+  if (!presets.some(p => p.id === id)) fail("presetMissing");
+  return presets.filter(p => p.id !== id);
+}
 export function containerPath(actor, item) {
   const items = new Map(itemsOf(actor).map(i => [i.id, i]));
   const names = [], visited = new Set([item.id]);
@@ -83,7 +123,7 @@ export function damageUpdate(actor, itemId, zone, value, isGM) {
 }
 /** Relevant source data, not derived values modified when a character sheet is rendered. */
 export function fingerprint(actor) {
-  return JSON.stringify({ uuid: actor.uuid, preferences: prefsOf(actor),
+  return JSON.stringify({ uuid: actor.uuid, preferences: prefsOf(actor), presets: presetsOf(actor),
     settings: actor.system?.settings?.equipPoints, effects: actor._source?.effects ?? [],
     items: itemsOf(actor).map(i => {
       const s = i._source?.system ?? i.system;
@@ -171,6 +211,26 @@ export function buildPlan(actor, { equipIds = [], removeIds = [], limitWeapons =
   return { actorUuid: actor.uuid, fingerprint: fingerprint(actor), changes, warnings, capacities, offhands,
     before: changes.map(c => ({ id: c.id, equip: equipped(c.item), location: c.item.system.location?.value ?? "", offhand: !!c.item.system.offhand?.value })),
     weaponBefore: gear.filter(i => category(i) === "weapon").map(i => ({ id: i.id, offhand: !!i.system.offhand?.value })) };
+}
+
+/** Presets use the same validation and transaction boundary as manual equipment changes. */
+export function buildPresetPlan(actor, id, mode, { limitWeapons = true } = {}) {
+  if (typeof id !== "string" || !id.trim() || !["equip", "remove"].includes(mode)) fail("presetInvalid");
+  const preset = presetsOf(actor).find(p => p.id === id);
+  if (!preset) fail("presetMissing");
+  if (!preset.name.trim() || preset.name.length > 80 || !preset.itemIds.length) fail("presetInvalid");
+  const gear = new Map(gearOf(actor).map(i => [i.id, i]));
+  const missing = preset.itemIds.filter(itemId => !gear.has(itemId));
+  if (missing.length) fail("presetMissingItems", { names: missing.map(itemId => preset.itemNames[itemId]).join(", ") });
+  if (mode === "remove") {
+    const removeIds = preset.itemIds.filter(itemId => equipped(gear.get(itemId)));
+    return removeIds.length ? buildPlan(actor, { removeIds, limitWeapons }) : null;
+  }
+  const equipIds = preset.itemIds.filter(itemId => !equipped(gear.get(itemId)));
+  if (!equipIds.length) return null;
+  // Replacement must protect members already worn, including a weapon paired with an incoming shield.
+  const removeIds = preset.replace ? suggestedRemovals(actor, equipIds).filter(itemId => !preset.itemIds.includes(itemId)) : [];
+  return buildPlan(actor, { equipIds, removeIds, limitWeapons });
 }
 
 const busyActors = new Set();

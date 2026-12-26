@@ -1,4 +1,14 @@
 const ru = {
+  preset: "Комплект снаряжения", presetNew: "Новый комплект…", presetManage: "Настроить комплекты",
+  presetEquip: "Надеть комплект", presetRemove: "Снять комплект", presetNamePlaceholder: "Название комплекта",
+  presetSave: "Сохранить выбор", presetLoad: "Отметить вещи", presetDelete: "Удалить комплект",
+  presetHint: "Сохраните отмеченные вещи под своим названием. В «Надеть» также сохраняется настройка замены. Кнопки комплекта сразу применяют набор, используя выбранные хранилища.",
+  presetSaved: "Комплект сохранён.", presetDeleted: "Комплект удалён. Предметы сохранены.",
+  presetRetained: "В наборе сохранятся ещё {count} предметов, скрытых в этом списке: они уже надеты или сняты. Чтобы убрать их из набора, измените выбор в другом режиме.",
+  presetAlreadyEquipped: "Все вещи этого комплекта уже надеты.", presetAlreadyRemoved: "Все вещи этого комплекта уже сняты.",
+  presetInvalid: "Некорректные данные комплекта.", presetMissing: "Этот комплект больше не существует. Обновите список.",
+  presetName: "Введите название комплекта от 1 до 80 символов.", presetNameExists: "Комплект с таким названием уже существует. Выберите его для изменения или задайте другое имя.",
+  presetMissingItems: "В комплекте отсутствуют предметы: {names}. Изменения не применены. Обновите состав комплекта.",
   actorSearch: "Найти персонажа…", noActorMatches: "Персонажи не найдены.", unfiledActors: "Без папки",
   equipmentTitle: "Снаряжение", gmOverviewOnly: "Кукла брони доступна только мастеру. Используйте кнопки «Надеть», «Снять» и «Хранилища» в чарнике.",
   title: "Экипировка и броня", wardrobe: "Экипировка", armour: "Броня", weapon: "Оружие", clothing: "Одежда и аксессуары",
@@ -37,6 +47,16 @@ const ru = {
   source: "Откуда", destination: "Куда", noClothing: "В инвентаре нет одежды и аксессуаров.", toolbarHint: "Управление экипировкой персонажа", multipleZones: "Защищает несколько зон", readOnly: "Только просмотр"
 };
 const en = {
+  preset: "Equipment loadout", presetNew: "New loadout…", presetManage: "Manage loadouts",
+  presetEquip: "Equip loadout", presetRemove: "Unequip loadout", presetNamePlaceholder: "Loadout name",
+  presetSave: "Save selection", presetLoad: "Select items", presetDelete: "Delete loadout",
+  presetHint: "Save checked items under a name. Equip also saves the replacement setting. Loadout buttons apply the set immediately using your configured storage.",
+  presetSaved: "Loadout saved.", presetDeleted: "Loadout deleted. Items preserved.",
+  presetRetained: "Another {count} loadout items stay in the set: they are hidden here because they are already equipped or unequipped. Edit the selection in the other mode to remove them from the set.",
+  presetAlreadyEquipped: "All items in this loadout are already equipped.", presetAlreadyRemoved: "All items in this loadout are already unequipped.",
+  presetInvalid: "Invalid loadout data.", presetMissing: "This loadout no longer exists. Refresh the list.",
+  presetName: "Enter a loadout name between 1 and 80 characters.", presetNameExists: "A loadout with this name already exists. Select it to edit it or use a different name.",
+  presetMissingItems: "Items missing from this loadout: {names}. No changes applied. Update the loadout contents.",
   actorSearch: "Find a character…", noActorMatches: "No characters found.", unfiledActors: "Unfiled",
   equipmentTitle: "Equipment", gmOverviewOnly: "The armour overview is GM only. Use Equip, Unequip and Storage on your character sheet.",
   title: "Equipment & Armour", wardrobe: "Equipment", armour: "Armour", weapon: "Weapons", clothing: "Clothing & accessories",

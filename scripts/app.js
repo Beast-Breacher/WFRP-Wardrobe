@@ -1,5 +1,5 @@
 import { ID, ZONES, WardrobeError, itemsOf, gearOf, itemKind, category, equipped, covers, currentAP, durable,
-  prefsOf, armourView, containerPath, containerRepairUpdate, fingerprint, suggestedRemovals, buildPlan, executePlan, damageUpdate, validatePreferences } from "./model.js";
+  prefsOf, presetsOf, presetUpdate, presetDelete, buildPresetPlan, armourView, containerPath, containerRepairUpdate, fingerprint, suggestedRemovals, buildPlan, executePlan, damageUpdate, validatePreferences } from "./model.js";
 import { t } from "./strings.js";
 import { silhouette as shapes, anchors, outline, viewBox, drawOrder } from "./mannequin.js";
 
@@ -90,6 +90,9 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     this.autoReplace = true;
     this.query = "";
     this.filterCategory = "";
+    this.presetId = "";
+    this.presetName = "";
+    this.presetEditorOpen = false;
     this.pending = false;
     this.stale = false;
   }
@@ -127,6 +130,8 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     root.addEventListener("change", event => this.changed(event).catch(reportError));
     root.querySelector("[data-ww-search]")?.addEventListener("input", event => { this.query = event.target.value; this.filterRows(); });
     root.querySelector("[data-ww-actor-search]")?.addEventListener("input", event => { this.actorQuery = event.target.value; this.filterActors(); });
+    root.querySelector("[data-ww-preset-name]")?.addEventListener("input", event => { this.presetName = event.target.value; });
+    root.querySelector("[data-ww-preset-editor]")?.addEventListener("toggle", event => { this.presetEditorOpen = event.target.open; });
     this.filterRows();
     this.filterActors();
   }
@@ -204,11 +209,27 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     const candidates = gearOf(this.actor).filter(i => isEquip ? !equipped(i) && Number(i.system.quantity?.value ?? 1) > 0 : equipped(i));
     const worn = gearOf(this.actor).filter(equipped);
     return `<section class="ww-picker"><h2>${label(isEquip ? "pickEquip" : "pickRemove")}</h2>
+      ${this.presetsHTML()}
       <div class="ww-search"><input type="search" data-ww-search placeholder="${label("search")}" aria-label="${label("search")}" value="${e(this.query)}"><select data-ww-category aria-label="${label("allCategories")}"><option value="">${label("allCategories")}</option>${["armour", "weapon", "clothing"].map(c => `<option value="${c}" ${this.filterCategory === c ? "selected" : ""}>${label(c)}</option>`).join("")}</select></div>
       <div class="ww-selection-tools">${btn("select-visible", "selectAll")}${btn("clear", "clear")}${!isEquip ? btn("remove-all", "removeAll") : ""}<span data-ww-count>${label("selected", { count: this.selection.size })}</span></div>
       <div class="ww-candidates">${candidates.map(i => this.candidateHTML(i, this.selection.has(i.id), false, prefs)).join("")}${!candidates.length ? `<p class="ww-empty">${label("noCandidates")}</p>` : ""}<p class="ww-empty ww-no-matches" hidden>${label("noCandidates")}</p></div>
       ${isEquip ? `<label class="ww-checkbox ww-replace"><input type="checkbox" data-ww-replace${check(this.autoReplace)}>${label("replace")}</label><p class="ww-note">${label("replaceHint")}</p><h3>${label("removeAlso")}</h3><div class="ww-also-remove">${worn.map(i => this.candidateHTML(i, this.removals.has(i.id), true, prefs)).join("") || `<p class="ww-empty">${label("noGear")}</p>`}</div>` : `<p class="ww-note">${label("keepHint")}</p>`}
       <footer class="ww-footer">${btn("close", "cancel")}${btn("preview", "preview", "list-check", 'class="ww-primary"')}</footer></section>`;
+  }
+  presetsHTML() {
+    const presets = presetsOf(this.actor), selected = presets.find(p => p.id === this.presetId);
+    const retained = this.retainedPresetItems().length;
+    return `<div class="ww-presets"><div class="ww-preset-row"><select data-ww-preset aria-label="${label("preset")}"><option value="">${label("presetNew")}</option>${presets.map(p => `<option value="${e(p.id)}" ${p.id === this.presetId ? "selected" : ""}>${e(p.name)} (${p.itemIds.length})</option>`).join("")}</select>${btn("preset-apply", this.view === "equip" ? "presetEquip" : "presetRemove", this.view === "equip" ? "shirt" : "box-open", `class="ww-primary" ${!selected || this.stale ? "disabled" : ""}`)}</div>
+      <details class="ww-preset-editor" data-ww-preset-editor ${this.presetEditorOpen ? "open" : ""}><summary>${label("presetManage")}</summary><div class="ww-preset-row"><input type="text" data-ww-preset-name maxlength="80" placeholder="${label("presetNamePlaceholder")}" aria-label="${label("presetNamePlaceholder")}" value="${e(this.presetName)}">${btn("preset-save", "presetSave", "floppy-disk", this.stale ? "disabled" : "")}</div><div class="ww-preset-row">${btn("preset-load", "presetLoad", "list-check", !selected ? "disabled" : "")}${btn("preset-delete", "presetDelete", "trash", !selected || this.stale ? "disabled" : "")}</div><p class="ww-note">${label("presetHint")}</p>${retained ? `<p class="ww-note">${label("presetRetained", { count: retained })}</p>` : ""}</details></div>`;
+  }
+  retainedPresetItems() {
+    const preset = presetsOf(this.actor).find(p => p.id === this.presetId);
+    return preset ? gearOf(this.actor).filter(i => preset.itemIds.includes(i.id) && (this.view === "equip" ? equipped(i) : !equipped(i))).map(i => i.id) : [];
+  }
+  selectedPreset() {
+    const preset = presetsOf(this.actor).find(p => p.id === this.presetId);
+    if (!preset) throw new WardrobeError("presetMissing");
+    return preset;
   }
   candidateHTML(item, selected, removing, prefs) {
     const path = containerPath(this.actor, item), cat = category(item);
@@ -274,6 +295,14 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     }
     if (target.matches("[data-ww-npc]")) { this.includeNPCs = target.checked; return this.render({ force: true }); }
     if (target.matches("[data-ww-category]")) { this.filterCategory = target.value; return this.filterRows(); }
+    if (target.matches("[data-ww-preset]")) {
+      this.presetId = target.value;
+      const preset = presetsOf(this.actor).find(p => p.id === this.presetId);
+      this.presetName = preset?.name ?? "";
+      this.autoReplace = preset?.replace ?? true;
+      if (this.view === "equip") this.syncRemovals();
+      return this.render({ force: true });
+    }
     if (target.matches("[data-ww-selection]")) {
       target.checked ? this.selection.add(target.dataset.wwSelection) : this.selection.delete(target.dataset.wwSelection);
       if (this.view === "equip") this.syncRemovals();
@@ -323,6 +352,50 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
     if (action === "refresh") return this.start(this.view === "review" ? this.reviewFrom : this.view);
     if (action === "zone") { this.zone = target.dataset.zone; return this.render({ force: true }); }
     if (action === "back") { this.view = this.reviewFrom; return this.render({ force: true }); }
+    if (action.startsWith("preset-") && ["equip", "remove"].includes(this.view)) {
+      this.assertFresh();
+      if (action === "preset-save") {
+        const id = this.presetId || foundry.utils.randomID();
+        const itemIds = [...new Set([...this.selection, ...this.retainedPresetItems()])];
+        const replace = this.view === "remove" ? presetsOf(this.actor).find(p => p.id === this.presetId)?.replace ?? true : this.autoReplace;
+        const presets = presetUpdate(this.actor, { id, name: this.presetName, itemIds, replace });
+        return this.withPending(async () => {
+          await this.writePresets(presets);
+          this.presetId = id;
+          this.presetName = presets.find(p => p.id === id).name;
+          ui.notifications.info(t("presetSaved"));
+        }, { refreshSnapshot: true });
+      }
+      const preset = this.selectedPreset();
+      if (action === "preset-delete") {
+        const presets = presetDelete(this.actor, preset.id);
+        return this.withPending(async () => {
+          await this.writePresets(presets);
+          this.presetId = ""; this.presetName = "";
+          ui.notifications.info(t("presetDeleted"));
+        }, { refreshSnapshot: true });
+      }
+      if (action === "preset-load") {
+        const gear = gearOf(this.actor), missing = preset.itemIds.filter(id => !gear.some(i => i.id === id));
+        if (missing.length) throw new WardrobeError("presetMissingItems", { names: missing.map(id => preset.itemNames[id] || id).join(", ") });
+        this.selection = new Set(gear.filter(i => preset.itemIds.includes(i.id) && (this.view === "equip" ? !equipped(i) : equipped(i))).map(i => i.id));
+        this.manualRemovals.clear();
+        this.autoReplace = preset.replace;
+        for (const id of preset.itemIds) this.manualRemovals.set(id, false);
+        this.syncRemovals();
+        this.query = ""; this.filterCategory = "";
+        return this.render({ force: true });
+      }
+      if (action === "preset-apply") {
+        const plan = buildPresetPlan(this.actor, preset.id, this.view, { limitWeapons: ruleLimit() });
+        if (!plan) return ui.notifications.info(t(this.view === "equip" ? "presetAlreadyEquipped" : "presetAlreadyRemoved"));
+        return this.withPending(async () => {
+          await executePlan(this.actor, plan, { canEdit: canEdit(this.actor), limitWeapons: ruleLimit() });
+          ui.notifications.info(t("applied")); await this.close();
+        });
+      }
+      return;
+    }
     if (["select-visible", "remove-all", "clear"].includes(action)) {
       if (action === "clear") this.selection.clear();
       else if (action === "remove-all") this.selection = new Set(gearOf(this.actor).filter(i => equipped(i) && !prefsOf(this.actor).keep.includes(i.id)).map(i => i.id));
@@ -373,6 +446,11 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
       });
     }
   }
+  async writePresets(presets) {
+    if (game.modules.has(ID)) await this.actor.setFlag(ID, "presets", presets);
+    else await this.actor.setFlag("world", "wfrp4eWardrobePresets", presets);
+    if (JSON.stringify(presetsOf(this.actor)) !== JSON.stringify(presets)) throw new WardrobeError("updateRejected");
+  }
   async withPending(callback, { refreshSnapshot = false } = {}) {
     this.pending = true;
     this.element?.setAttribute("aria-busy", "true");
@@ -385,6 +463,7 @@ export class WardrobeApp extends foundry.applications.api.ApplicationV2 {
       this.pending = false; this.element?.setAttribute("aria-busy", "false");
       enabled.forEach(control => control.disabled = false);
       if (this.rendered) {
+        if (completed && refreshSnapshot) { this.snapshot = fingerprint(this.actor); this.stale = false; }
         await this.render({ force: false });
         if (completed && refreshSnapshot) { this.snapshot = fingerprint(this.actor); this.stale = false; }
         await this.invalidate();
